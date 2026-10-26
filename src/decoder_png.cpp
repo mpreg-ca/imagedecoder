@@ -75,6 +75,14 @@ bool PngDecoder::read_header() {
 BaseDecoder::StepResult PngDecoder::decode_impl(const DecodeOptions &opts) {
   m_opts = opts;
 
+  if (m_parked) {
+    m_parked = false;
+    // Only a region resumes a parked reader; anything else starts over.
+    if (!m_region_rows) {
+      restart();
+    }
+  }
+
   if (!read_header()) {
     return {};
   }
@@ -85,9 +93,10 @@ BaseDecoder::StepResult PngDecoder::decode_impl(const DecodeOptions &opts) {
 
   if (m_row_stride == 0) {
     allocate();
+    replay_carry();
   }
 
-  if (m_done) {
+  if (m_done && !m_region_rows) {
     return {true, 0, {}};
   }
 
@@ -176,7 +185,40 @@ void PngDecoder::restart() {
   m_row_stride = 0;
   m_stream = false;
   m_source.consumed = 0;
+  m_region_rows = false;
+  m_parked = false;
+  m_next_row = 0;
+  std::vector<uint8_t>().swap(m_carry);
+  m_carry_first = 0;
+  m_carry_rows = 0;
   create();
+}
+
+void PngDecoder::rewind_codec() {
+  // Only a region that reached its last row, with rows still to come.
+  if (m_region_rows && m_done && !m_animated && m_passes == 1 &&
+      m_next_row < info.original_height) {
+    park();
+  } else {
+    restart();
+  }
+}
+
+/* Keeps libpng where it stopped and what it inflated past the region; drops
+ * the rest of the decode, as restart() would. */
+void PngDecoder::park() {
+  m_dirty.clear();
+  m_done = false;
+  m_in_band = false;
+  m_current_pass = 0;
+  m_last_row = false;
+  m_frame_ready = false;
+  m_unconsumed = 0;
+  std::vector<uint8_t>().swap(m_buffer);
+  m_row_stride = 0;
+  m_stream = false;
+  m_region_rows = false;
+  m_parked = true;
 }
 
 void PngDecoder::create() {
@@ -309,6 +351,9 @@ void PngDecoder::info_callback(png_structp png, png_infop) {
 void PngDecoder::row_callback(png_structp png, png_bytep row, png_uint_32 y,
                               int pass) {
   auto *self = (PngDecoder *)png_get_progressive_ptr(png);
+  if (row && !self->m_animated && self->m_passes == 1) {
+    self->m_next_row = y + 1;
+  }
   in_callback(png, "PNG row rejected", [&] { self->on_row(row, y, pass); });
 }
 
@@ -583,8 +628,14 @@ void PngDecoder::on_row(png_bytep row, uint32_t y, int pass) {
   }
 
   if (m_passes == 1) {
-    // Rows outside a region are inflated and unfiltered, then dropped.
+    // Rows above a region are inflated and unfiltered, then dropped.
     if (y < m_region.y) {
+      return;
+    }
+    // Rows past it stay for the next region of this reader; see park().
+    if (m_region_rows &&
+        (m_done || y - m_region.y >= info.original_height)) {
+      carry_row(row, y);
       return;
     }
     y -= m_region.y;
@@ -657,8 +708,46 @@ InvalidRect PngDecoder::begin_region(const InvalidRect &want) {
   if (m_animated || m_passes > 1) {
     return BaseDecoder::begin_region(want);
   }
+  if (m_parked && want.y < next_row()) {
+    // Above where the parked reader got to: from the top again.
+    restart();
+    if (!read_header()) {
+      throw std::runtime_error("Image header no longer reads");
+    }
+  }
   m_region = want;
+  m_region_rows = true;
   return m_region;
+}
+
+void PngDecoder::carry_row(png_bytep row, uint32_t y) {
+  const size_t bytes = png_get_rowbytes(m_png, m_pinfo);
+  if (m_carry_rows == 0) {
+    m_carry_first = y;
+  }
+  const size_t at = bytes * m_carry_rows;
+  if (m_carry.size() < at + bytes) {
+    m_carry.resize(at + bytes);
+  }
+  memcpy(m_carry.data() + at, row, bytes);
+  m_carry_rows++;
+}
+
+// The rows the last region inflated past it, as if libpng delivered them now.
+void PngDecoder::replay_carry() {
+  if (m_carry_rows == 0) {
+    return;
+  }
+  std::vector<uint8_t> carry;
+  carry.swap(m_carry);
+  const uint32_t first = m_carry_first;
+  const uint32_t rows = m_carry_rows;
+  m_carry_rows = 0;
+  const size_t bytes = png_get_rowbytes(m_png, m_pinfo);
+  // Those past this region too are carried again.
+  for (uint32_t i = 0; i < rows; i++) {
+    on_row(carry.data() + bytes * i, first + i, 0);
+  }
 }
 
 } // namespace imagedecoder

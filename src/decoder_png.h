@@ -29,6 +29,7 @@ public:
 
 protected:
   void restart() override;
+  void rewind_codec() override;
   InvalidRect begin_region(const InvalidRect &want) override;
 
 private:
@@ -52,6 +53,13 @@ private:
   void on_row(png_bytep row, uint32_t y, int pass);
   // Bytes of one row of the made rect (the whole row outside a region).
   size_t region_row_bytes() const;
+  void park();
+  void carry_row(png_bytep row, uint32_t y);
+  void replay_carry();
+  // The first row a resumed region can start at.
+  uint32_t next_row() const {
+    return m_carry_rows ? m_carry_first : m_next_row;
+  }
 
   png_struct *m_png = nullptr;
   png_info *m_pinfo = nullptr;
@@ -112,6 +120,18 @@ private:
   bool m_frame_ready = false;
 
   size_t m_unconsumed = 0;
+
+  /* A finished region of a progressive still parks the reader rather than
+   * restarting it, so a region at or below it carries on from there instead
+   * of inflating from the top. */
+  bool m_region_rows = false;
+  bool m_parked = false;
+  // The row libpng delivers next.
+  uint32_t m_next_row = 0;
+  // Rows inflated past the region, in order, for the next one.
+  std::vector<uint8_t> m_carry;
+  uint32_t m_carry_first = 0;
+  uint32_t m_carry_rows = 0;
 };
 
 } // namespace imagedecoder

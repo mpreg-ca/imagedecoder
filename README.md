@@ -46,7 +46,7 @@ To decode part of a still, call `decode(Rect(...))` on a fully read decoder: it 
 | JPEG 2000 | decodes only the code-blocks it covers                                          |
 | TIFF      | reads only the tiles or strips it touches                                       |
 | HEIF      | decodes only the grid tiles it touches                                          |
-| PNG       | stops after its last row, keeps only its pixels; Adam7 decodes whole            |
+| PNG       | stops after its last row, keeps only its pixels; a later region at or below it carries on from there rather than inflating from the top; Adam7 decodes whole |
 | WebP      | stops after its last row, converts only the region; animations decode whole    |
 | AVIF      | converts only the region                                                        |
 | JPEG XL   | keeps and converts only the region                                              |
