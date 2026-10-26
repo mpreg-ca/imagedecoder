@@ -6,7 +6,8 @@ set -e
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 AAR=$(ls "$ROOT"/android/library/build/outputs/aar/*.aar 2>/dev/null | head -1)
-SO=$(ls "$ROOT"/android/library/build/intermediates/cxx/*/*/obj/*/libimagedecoder.so 2>/dev/null | head -1)
+# The newest: an older variant left in build/ would answer for a stale library.
+SO=$(ls -t "$ROOT"/android/library/build/intermediates/cxx/*/*/obj/*/libimagedecoder.so 2>/dev/null | head -1)
 
 if [ -z "$AAR" ] || [ -z "$SO" ]; then
   echo "build the library first: (cd android && ./gradlew :library:assembleRelease)" >&2
