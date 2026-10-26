@@ -75,14 +75,6 @@ bool PngDecoder::read_header() {
 BaseDecoder::StepResult PngDecoder::decode_impl(const DecodeOptions &opts) {
   m_opts = opts;
 
-  if (m_parked) {
-    m_parked = false;
-    // Only a region resumes a parked reader; anything else starts over.
-    if (!m_region_rows) {
-      restart();
-    }
-  }
-
   if (!read_header()) {
     return {};
   }
@@ -93,14 +85,17 @@ BaseDecoder::StepResult PngDecoder::decode_impl(const DecodeOptions &opts) {
 
   if (m_row_stride == 0) {
     allocate();
-    replay_carry();
   }
 
-  if (m_done && !m_region_rows) {
+  if (m_done) {
     return {true, 0, {}};
+  }
+  if (pulls_rows()) {
+    return decode_pull();
   }
 
   m_frame_ready = false;
+  m_pushed_rows = true;
 
   while (!m_done && !m_frame_ready && m_source.available() > 0) {
     // A region stops at its last row; libpng inflates all it is handed first.
@@ -185,74 +180,65 @@ void PngDecoder::restart() {
   m_row_stride = 0;
   m_stream = false;
   m_source.consumed = 0;
-  m_region_rows = false;
-  m_parked = false;
-  m_next_row = 0;
-  std::vector<uint8_t>().swap(m_carry);
-  m_carry_first = 0;
-  m_carry_rows = 0;
+  m_pushed_rows = false;
+  m_to_rgb = false;
+  m_gamma = false;
   create();
 }
 
 void PngDecoder::rewind_codec() {
-  // Only a region that reached its last row, with rows still to come.
-  if (m_region_rows && m_done && !m_animated && m_passes == 1 &&
-      m_next_row < info.original_height) {
-    park();
+  // The header is all the progressive reader has read, so a region's pull
+  // reader keeps its place; anything further starts over.
+  if (m_pull && !m_pushed_rows) {
+    m_dirty.clear();
+    m_done = false;
+    m_in_band = false;
+    m_current_pass = 0;
+    m_last_row = false;
+    m_frame_ready = false;
+    std::vector<uint8_t>().swap(m_buffer);
+    m_row_stride = 0;
+    m_stream = false;
   } else {
     restart();
   }
 }
 
-/* Keeps libpng where it stopped and what it inflated past the region; drops
- * the rest of the decode, as restart() would. */
-void PngDecoder::park() {
-  m_dirty.clear();
-  m_done = false;
-  m_in_band = false;
-  m_current_pass = 0;
-  m_last_row = false;
-  m_frame_ready = false;
-  m_unconsumed = 0;
-  std::vector<uint8_t>().swap(m_buffer);
-  m_row_stride = 0;
-  m_stream = false;
-  m_region_rows = false;
-  m_parked = true;
-}
-
-void PngDecoder::create() {
+// A read struct with this decoder's error handling and limits, and its info.
+static void make_reader(void *self, png_structp *png, png_infop *pinfo) {
   auto errorFn = [](png_struct *p, png_const_charp msg) {
-    auto *self = (PngDecoder *)png_get_error_ptr(p);
-    if (self) {
-      snprintf(self->m_message, sizeof self->m_message, "%s", msg ? msg : "");
+    // m_message, which the error pointer is.
+    auto *message = (char *)png_get_error_ptr(p);
+    if (message) {
+      snprintf(message, 256, "%s", msg ? msg : "");
     }
     png_longjmp(p, 1);
   };
-
   auto warnFn = [](png_struct *, png_const_charp) {};
 
-  m_png = png_create_read_struct(PNG_LIBPNG_VER_STRING, (void *)this, errorFn,
-                                 warnFn);
-  if (!m_png) {
+  *png = png_create_read_struct(PNG_LIBPNG_VER_STRING, self, errorFn, warnFn);
+  if (!*png) {
     throw std::runtime_error("Failed to create png read struct");
   }
-
-  m_pinfo = png_create_info_struct(m_png);
-  if (!m_pinfo) {
-    png_destroy_read_struct(&m_png, NULL, NULL);
-    m_png = nullptr;
+  *pinfo = png_create_info_struct(*png);
+  if (!*pinfo) {
+    png_destroy_read_struct(png, NULL, NULL);
+    *png = nullptr;
     throw std::runtime_error("Failed to create png info struct");
   }
 
-  png_set_user_limits(m_png, MAX_DIMENSION, MAX_DIMENSION);
-  png_set_chunk_malloc_max(m_png, MAX_CHUNK_BYTES);
-
-  png_set_option(m_png, PNG_MAXIMUM_INFLATE_WINDOW, PNG_OPTION_ON);
+  png_set_user_limits(*png, MAX_DIMENSION, MAX_DIMENSION);
+  png_set_chunk_malloc_max(*png, MAX_CHUNK_BYTES);
+  png_set_option(*png, PNG_MAXIMUM_INFLATE_WINDOW, PNG_OPTION_ON);
 #ifdef PNG_SKIP_sRGB_CHECK_PROFILE
-  png_set_option(m_png, PNG_SKIP_sRGB_CHECK_PROFILE, PNG_OPTION_ON);
+  png_set_option(*png, PNG_SKIP_sRGB_CHECK_PROFILE, PNG_OPTION_ON);
 #endif
-  png_set_check_for_invalid_index(m_png, 0);
+  png_set_check_for_invalid_index(*png, 0);
+}
+
+void PngDecoder::create() {
+  // The error pointer is the message buffer the handler writes.
+  make_reader(m_message, &m_png, &m_pinfo);
 
   png_set_progressive_read_fn(m_png, (void *)this, info_callback, row_callback,
                               end_callback);
@@ -260,6 +246,7 @@ void PngDecoder::create() {
 }
 
 void PngDecoder::destroy() {
+  close_pull();
   if (m_src_profile) {
     cmsCloseProfile(m_src_profile);
     m_src_profile = nullptr;
@@ -319,7 +306,7 @@ bool PngDecoder::read_icc_profile() {
 
   if (png_get_valid(m_png, m_pinfo, PNG_INFO_sRGB)) {
     int intent;
-    png_set_gray_to_rgb(m_png);
+    m_to_rgb = true;
     png_get_sRGB(m_png, m_pinfo, &intent);
     m_src_profile = cmsCreate_sRGBProfile();
     cmsSetHeaderRenderingIntent(m_src_profile, intent);
@@ -351,9 +338,6 @@ void PngDecoder::info_callback(png_structp png, png_infop) {
 void PngDecoder::row_callback(png_structp png, png_bytep row, png_uint_32 y,
                               int pass) {
   auto *self = (PngDecoder *)png_get_progressive_ptr(png);
-  if (row && !self->m_animated && self->m_passes == 1) {
-    self->m_next_row = y + 1;
-  }
   in_callback(png, "PNG row rejected", [&] { self->on_row(row, y, pass); });
 }
 
@@ -483,30 +467,38 @@ void PngDecoder::on_frame_end() {
   m_unconsumed = png_process_data_pause(m_png, 0);
 }
 
-void PngDecoder::on_info() {
-  auto color_type = png_get_color_type(m_png, m_pinfo);
+void PngDecoder::set_transforms(png_structp png, png_infop pinfo) {
+  auto color_type = png_get_color_type(png, pinfo);
   if (color_type == PNG_COLOR_TYPE_PALETTE) {
-    png_set_palette_to_rgb(m_png);
+    png_set_palette_to_rgb(png);
   }
 
-  auto depth = png_get_bit_depth(m_png, m_pinfo);
+  auto depth = png_get_bit_depth(png, pinfo);
   if (color_type == PNG_COLOR_TYPE_GRAY && depth < 8) {
-    png_set_expand_gray_1_2_4_to_8(m_png);
+    png_set_expand_gray_1_2_4_to_8(png);
   }
 
-  if (png_get_valid(m_png, m_pinfo, PNG_INFO_tRNS)) {
-    png_set_tRNS_to_alpha(m_png);
+  if (png_get_valid(png, pinfo, PNG_INFO_tRNS)) {
+    png_set_tRNS_to_alpha(png);
   }
 
-  png_set_swap(m_png);
+  png_set_swap(png);
 
-  if (!read_icc_profile()) {
-    if (png_get_valid(m_png, m_pinfo, PNG_INFO_gAMA) &&
-        png_get_valid(m_png, m_pinfo, PNG_INFO_cHRM)) {
-      png_set_gray_to_rgb(m_png);
-      PNGDoGammaCorrection(m_png, m_pinfo);
-    }
+  if (m_to_rgb) {
+    png_set_gray_to_rgb(png);
   }
+  if (m_gamma) {
+    PNGDoGammaCorrection(png, pinfo);
+  }
+}
+
+void PngDecoder::on_info() {
+  if (!read_icc_profile() && png_get_valid(m_png, m_pinfo, PNG_INFO_gAMA) &&
+      png_get_valid(m_png, m_pinfo, PNG_INFO_cHRM)) {
+    m_to_rgb = true;
+    m_gamma = true;
+  }
+  set_transforms(m_png, m_pinfo);
 
   m_passes = png_set_interlace_handling(m_png);
 
@@ -628,14 +620,8 @@ void PngDecoder::on_row(png_bytep row, uint32_t y, int pass) {
   }
 
   if (m_passes == 1) {
-    // Rows above a region are inflated and unfiltered, then dropped.
+    // Rows outside a region are inflated and unfiltered, then dropped.
     if (y < m_region.y) {
-      return;
-    }
-    // Rows past it stay for the next region of this reader; see park().
-    if (m_region_rows &&
-        (m_done || y - m_region.y >= info.original_height)) {
-      carry_row(row, y);
       return;
     }
     y -= m_region.y;
@@ -708,46 +694,74 @@ InvalidRect PngDecoder::begin_region(const InvalidRect &want) {
   if (m_animated || m_passes > 1) {
     return BaseDecoder::begin_region(want);
   }
-  if (m_parked && want.y < next_row()) {
-    // Above where the parked reader got to: from the top again.
-    restart();
-    if (!read_header()) {
-      throw std::runtime_error("Image header no longer reads");
-    }
-  }
   m_region = want;
-  m_region_rows = true;
   return m_region;
 }
 
-void PngDecoder::carry_row(png_bytep row, uint32_t y) {
-  const size_t bytes = png_get_rowbytes(m_png, m_pinfo);
-  if (m_carry_rows == 0) {
-    m_carry_first = y;
-  }
-  const size_t at = bytes * m_carry_rows;
-  if (m_carry.size() < at + bytes) {
-    m_carry.resize(at + bytes);
-  }
-  memcpy(m_carry.data() + at, row, bytes);
-  m_carry_rows++;
+bool PngDecoder::pulls_rows() const {
+  return !m_region.empty() && !m_animated && m_passes == 1 &&
+         m_source.complete();
 }
 
-// The rows the last region inflated past it, as if libpng delivered them now.
-void PngDecoder::replay_carry() {
-  if (m_carry_rows == 0) {
-    return;
+void PngDecoder::open_pull() {
+  close_pull();
+  make_reader(m_message, &m_pull, &m_pull_info);
+  // Its own until decode_pull sets one: the header's errors land here.
+  if (setjmp(png_jmpbuf(m_pull))) {
+    close_pull();
+    throw std::runtime_error(m_message[0] ? m_message : "PNG decode failed");
   }
-  std::vector<uint8_t> carry;
-  carry.swap(m_carry);
-  const uint32_t first = m_carry_first;
-  const uint32_t rows = m_carry_rows;
-  m_carry_rows = 0;
-  const size_t bytes = png_get_rowbytes(m_png, m_pinfo);
-  // Those past this region too are carried again.
-  for (uint32_t i = 0; i < rows; i++) {
-    on_row(carry.data() + bytes * i, first + i, 0);
+  m_pull_at = 0;
+  m_pull_row = 0;
+  // Whole by now (pulls_rows), so a read past the end is truncation.
+  png_set_read_fn(m_pull, this, [](png_structp p, png_bytep out, size_t n) {
+    auto *self = (PngDecoder *)png_get_io_ptr(p);
+    if (n > self->m_source.size() - self->m_pull_at) {
+      png_error(p, "Truncated PNG");
+    }
+    memcpy(out, self->m_source.data() + self->m_pull_at, n);
+    self->m_pull_at += n;
+  });
+  png_read_info(m_pull, m_pull_info);
+  set_transforms(m_pull, m_pull_info);
+  png_read_update_info(m_pull, m_pull_info);
+  // The same file and transforms: its rows are the progressive reader's.
+  if (png_get_rowbytes(m_pull, m_pull_info) != png_get_rowbytes(m_png, m_pinfo)) {
+    png_error(m_pull, "PNG rows differ between readers");
   }
+  m_pull_buf.resize(png_get_rowbytes(m_pull, m_pull_info));
+}
+
+void PngDecoder::close_pull() {
+  if (m_pull) {
+    png_destroy_read_struct(&m_pull, m_pull_info ? &m_pull_info : nullptr,
+                            NULL);
+  }
+  m_pull = nullptr;
+  m_pull_info = nullptr;
+  std::vector<uint8_t>().swap(m_pull_buf);
+}
+
+BaseDecoder::StepResult PngDecoder::decode_pull() {
+  if (setjmp(png_jmpbuf(m_png))) {
+    throw std::runtime_error(m_message[0] ? m_message : "PNG decode failed");
+  }
+  // Rows can't be read back: a region above where the reader is starts over.
+  if (!m_pull || m_pull_row > m_region.y) {
+    open_pull();
+  }
+  if (setjmp(png_jmpbuf(m_pull))) {
+    throw std::runtime_error(m_message[0] ? m_message : "PNG decode failed");
+  }
+  // on_row takes rows in image coordinates and stops at the region's last.
+  const uint32_t end = m_region.y + info.original_height;
+  while (!m_done && m_pull_row < end) {
+    png_read_row(m_pull, m_pull_buf.data(), nullptr);
+    on_row(m_pull_buf.data(), m_pull_row++, 0);
+  }
+  m_done = true;
+  m_dirty.clear();
+  return {true, m_row_stride, {}};
 }
 
 } // namespace imagedecoder
