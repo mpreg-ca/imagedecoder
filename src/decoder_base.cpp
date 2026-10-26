@@ -816,6 +816,10 @@ std::vector<uint8_t> RowSampler::finish() {
   return std::move(m_out);
 }
 
+uint32_t BaseDecoder::sampling_factor() const {
+  return m_sampler ? m_sampler->factor() : 1;
+}
+
 void BaseDecoder::emit_rows(const uint8_t *first, size_t stride, uint32_t y,
                             uint32_t n) {
   if (!m_sampler) {

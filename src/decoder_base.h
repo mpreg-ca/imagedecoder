@@ -452,6 +452,8 @@ protected:
    * rows y.. of the made image, `first` pointing at row y. A codec that does
    * so must hand over every row, and its buffer need not hold the frame. */
   bool sampling_rows() const { return m_sampler != nullptr; }
+  // How many input pixels each sampled one stands for, per axis at least.
+  uint32_t sampling_factor() const;
   void emit_rows(const uint8_t *first, size_t stride, uint32_t y, uint32_t n);
   /* For a codec whose frame sits decoded in a buffer of its own: its `rows`
    * rows (as `dec` lays them out, `src_stride` apart) a band at a time
@@ -530,6 +532,8 @@ public:
   RowSampler(size_t pixel_bytes, Axis x, Axis y);
 
   void feed(const uint8_t *first, size_t stride, uint32_t y, uint32_t n);
+
+  uint32_t factor() const { return std::min(m_x.k, m_y.k); }
 
   // Rows fed so far, in [y.start, y.end); all of them once all are in.
   uint32_t fed() const { return m_fed; }

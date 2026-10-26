@@ -139,6 +139,18 @@ JpegXlDecoder::decode_threaded(const DecodeOptions &opts) {
       continue;
     }
 
+    if (status == JXL_DEC_FRAME_PROGRESSION && sampling_rows() &&
+        sampling_factor() >= 8 && !m_basic.have_animation) {
+      // The first pass is the DC image, one value per 8x8 block: shrunk by 8
+      // or more, the passes after it add detail the sampling discards.
+      if (JxlDecoderFlushImage(m_dec) == JXL_DEC_SUCCESS) {
+        present(opts);
+        m_frame_ready = true;
+        m_last_frame = true;
+        break;
+      }
+    }
+
     if (status == JXL_DEC_FRAME_PROGRESSION) {
       // A region wants the final frame only.
       if (m_region.width > 0) {

@@ -71,7 +71,7 @@ ImageDecoder.open(inputStream).use { dec ->
 | TIFF      | nearest pixels, a tile row or 64 strip rows at a time                           |
 | HEIF      | nearest pixels, a grid tile row (or 64 rows) at a time                          |
 | AVIF      | nearest pixels, converted 64 rows at a time; the YUV planes are still whole     |
-| JPEG XL   | nearest pixels from libjxl's region-sized output                                |
+| JPEG XL   | nearest pixels from libjxl's region-sized output; by 8 or more, from the DC pass alone |
 | GIF       | nearest pixels from the region-sized canvas                                     |
 
 Peak memory for a 3000x12000 page at `sampleSize = 8`, against a plain decode: JPEG 282 → 9 MB, PNG 284 → 11 MB, TIFF 285 → 19 MB, JPEG 2000 566 → 29 MB, lossy WebP 280 → 10 MB.
