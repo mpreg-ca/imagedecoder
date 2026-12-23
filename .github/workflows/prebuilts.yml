@@ -124,7 +124,10 @@ jobs:
       # the Intel runner, so the superbuild pins its own instead.
       - name: Install build dependencies (macOS)
         if: matrix.pkg == 'brew'
-        run: brew install ninja meson
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install meson ninja
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
 
       # From pip: the chocolatey meson wasn't callable. No nasm either - the
       # superbuild pins its own.
