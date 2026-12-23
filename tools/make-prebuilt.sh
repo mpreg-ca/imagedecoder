@@ -1,13 +1,14 @@
 #!/bin/sh
 # Packs a built fakeroot into a relocatable tarball of the third-party
-# dependencies, so a consumer does not have to build all sixteen of them.
+# dependencies, so a consumer does not have to build all fourteen of them.
 #
 #   tools/make-prebuilt.sh [build-dir] [output-dir]
 #
 # In: static archives, headers, pkg-config files, with absolute paths
-# rewritten to be relocatable. Out: libimagedecoder and the CLI - this
-# repo's own code, changing every commit, which shipping prebuilt would
-# risk silently linking stale.
+# rewritten to be relocatable; jxl-rs with its C wrapper (jxlrs/), whose
+# sources are in the pin hash, so a stale one can't be picked up. Out:
+# libimagedecoder and the CLI - this repo's own code, changing every commit,
+# which shipping prebuilt would risk silently linking stale.
 #
 # Only valid for a matching platform AND C runtime: static archives bake in
 # libc references, so build each tarball in the environment that consumes it.
@@ -137,6 +138,10 @@ done
   # NASM_VERSION too: it's part of the pin hash despite not shipping here.
   (cd "$ROOT" && grep -HE 'GIT_TAG|set\(NASM_VERSION' cmake/*.cmake) |
     sed 's|cmake/||;s/: *GIT_TAG/ /;s/: *set(NASM_VERSION /  /;s/)$//' | sort
+  # Cargo.lock pins jxl-rs's own revision.
+  sed -n 's|^source = "git+https://github.com/libjxl/jxl-rs?rev=[0-9a-f]*#\([0-9a-f]*\)"$|jxl-rs \1|p' \
+    "$ROOT/jxlrs/Cargo.lock" | sort -u
+  echo "rust    $(cat "$BUILD_DIR/jxlrs-toolchain.txt" 2>/dev/null)"
 } > "$root/MANIFEST.txt"
 
 mkdir -p "$OUT_DIR"

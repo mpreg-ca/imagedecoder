@@ -1,0 +1,28 @@
+[package]
+name = "imagedecoder_jxlrs"
+version = "0.1.0"
+edition = "2024"
+# jxl-rs's own floor.
+rust-version = "1.89"
+license = "BSD-3-Clause"
+publish = false
+description = "C ABI over jxl-rs for imagedecoder's JPEG XL decoder"
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[dependencies]
+# For Brotli-compressed (brob) Exif boxes, decompressed here under a size cap.
+brotli-decompressor = { version = "6", default-features = false, features = ["std"] }
+# Past 0.8.0 for set_crop_region and set_downsampling_shift.
+jxl = { git = "https://github.com/libjxl/jxl-rs", rev = "bb59aeef1314b6e79e4e371864a510e8c8ba734c" }
+rayon = "1.12"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+# Unwinding, so a panic in the decoder comes back as an error, not an abort.
+panic = "unwind"
+debug = false

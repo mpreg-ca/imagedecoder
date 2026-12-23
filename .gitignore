@@ -11,3 +11,4 @@
 /dist/
 /android/.idea
 /build-wasm
+/jxlrs/target/

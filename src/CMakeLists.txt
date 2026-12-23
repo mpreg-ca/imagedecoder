@@ -57,8 +57,7 @@ endif()
 set(IMAGEDECODER_DEPS
     libuhdr
     libopenjp2
-    libjxl_dec
-    libjxl_threads
+    imagedecoder_jxlrs
     libheif
     libavif
     libwebpdemux

@@ -9,12 +9,21 @@ set(IMAGEDECODER_INCLUDE_DIRS
     ${IMAGEDECODER_VERSIONED_INCLUDES}
 )
 
+# What the Rust standard library in imagedecoder_jxlrs calls into (cargo
+# rustc -- --print native-static-libs), less what every C++ link brings; the
+# same lists as cmake/jxlrs.cmake's.
+if(WIN32)
+    set(IMAGEDECODER_RUST_SYSTEM_LIBS kernel32 ntdll userenv ws2_32 dbghelp)
+elseif(ANDROID)
+    set(IMAGEDECODER_RUST_SYSTEM_LIBS log dl m)
+elseif(APPLE OR EMSCRIPTEN)
+    set(IMAGEDECODER_RUST_SYSTEM_LIBS "")
+else()
+    set(IMAGEDECODER_RUST_SYSTEM_LIBS pthread dl m rt util)
+endif()
+
 set(IMAGEDECODER_LINK_LIBS
-    jxl_dec
-    jxl_threads
-    hwy
-    brotlidec
-    brotlicommon
+    imagedecoder_jxlrs
 
     heif
     avif
@@ -34,4 +43,6 @@ set(IMAGEDECODER_LINK_LIBS
     jpeg
     lcms2
     z
+
+    ${IMAGEDECODER_RUST_SYSTEM_LIBS}
 )

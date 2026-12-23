@@ -44,15 +44,19 @@ target_link_options(imagedecoder_js PRIVATE
     # Pages can be hundreds of megabytes decoded.
     "-sALLOW_MEMORY_GROWTH=1"
     "-sMAXIMUM_MEMORY=4GB"
-    # Emscripten's 64 KB default overflows in dav1d and libjxl.
+    # Emscripten's 64 KB default overflows in dav1d.
     "-sSTACK_SIZE=4MB"
+    "--post-js=${CMAKE_CURRENT_SOURCE_DIR}/post.js"
+    "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$addOnPostCtor"
 )
+set_property(TARGET imagedecoder_js APPEND PROPERTY LINK_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/post.js)
 if(IMAGEDECODER_WASM_THREADS)
     target_link_options(imagedecoder_js PRIVATE
-        # dav1d and libjxl each keep two threads per live decoder, from a pool
-        # made up front: a worker can't be spawned while the main thread waits.
-        # Past the pool, thread creation fails (strict) rather than hanging, and
-        # the decoders carry on single-threaded.
+        # dav1d keeps two threads per live decoder and jxl-rs two for all of
+        # them, from a pool made up front: a worker can't be spawned while the
+        # main thread waits. Past the pool, thread creation fails (strict)
+        # rather than hanging, and the decoders carry on single-threaded.
         "-sPTHREAD_POOL_SIZE=8"
         "-sPTHREAD_POOL_SIZE_STRICT=2"
         "-sDEFAULT_PTHREAD_STACK_SIZE=2MB"

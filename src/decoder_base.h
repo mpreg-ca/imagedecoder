@@ -257,7 +257,8 @@ inline constexpr uint32_t MAX_FRAMES = 100000;
 // Frames x canvas pixels: each frame re-composites and converts the canvas.
 inline constexpr uint64_t MAX_ANIMATION_PIXELS = (uint64_t)1 << 34;
 
-// libjxl threads: two get most of the speed-up; three exceed a 256MB budget.
+// Decoding threads: dav1d's per decoder, and jxl-rs's one pool for all of
+// them. Two get most of the speed-up.
 #ifdef IMAGEDECODER_SINGLE_THREADED
 inline constexpr uint32_t MAX_DECODE_THREADS = 1;
 #else

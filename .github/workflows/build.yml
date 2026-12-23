@@ -26,6 +26,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential ninja-build nasm meson
 
+      # jxl-rs, for a source build: only when no prebuilt matches the pins.
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
       # The pinned dependencies' build output is a pure function of
       # cmake/*.cmake, so caching keys on exactly that (same hash the prebuilt
       # tarballs use): a pin change rebuilds, anything else restores in seconds.
@@ -80,6 +84,18 @@ jobs:
         with:
           version: ${{ env.EMSDK_VERSION }}
           actions-cache-folder: emsdk-cache
+
+      # jxl-rs, for a source build. Threaded, it rebuilds the standard library
+      # with a pinned nightly, named in cmake/jxlrs.cmake.
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal \
+            --target wasm32-unknown-emscripten
+          rustup default stable
+          if [ "${{ matrix.threads }}" = ON ]; then
+            nightly=$(sed -n 's/^set(IMAGEDECODER_RUST_NIGHTLY "\([^"]*\)".*/\1/p' cmake/jxlrs.cmake)
+            rustup toolchain install "$nightly" --profile minimal --component rust-src
+          fi
 
       # FETCH_PREBUILT_DEPS downloads the tarball published for these pins and
       # this Emscripten; without one (pins just changed) it builds from source.
@@ -137,6 +153,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential ninja-build nasm meson unzip
+
+      # jxl-rs, for a source build, for each ABI Gradle builds.
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target \
+            aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          rustup default stable
 
       - name: Dependency pin hash
         id: pins

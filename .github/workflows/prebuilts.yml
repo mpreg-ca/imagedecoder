@@ -155,6 +155,25 @@ jobs:
         with:
           packages: ""
 
+      # jxl-rs. The runners carry rustup; the Linux containers install their
+      # own below. Threaded WebAssembly rebuilds the standard library with a
+      # pinned nightly, named in cmake/jxlrs.cmake.
+      - name: Install Rust
+        if: matrix.container == ''
+        shell: bash
+        run: |
+          case "${{ matrix.os }}" in
+            android) targets=aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android ;;
+            emscripten) targets=wasm32-unknown-emscripten ;;
+            *) targets= ;;
+          esac
+          rustup toolchain install stable --profile minimal ${targets:+--target "$targets"}
+          rustup default stable
+          if [ "${{ matrix.wasm_threads }}" = ON ]; then
+            nightly=$(sed -n 's/^set(IMAGEDECODER_RUST_NIGHTLY "\([^"]*\)".*/\1/p' cmake/jxlrs.cmake)
+            rustup toolchain install "$nightly" --profile minimal --component rust-src
+          fi
+
       # One script for both PyPA images: /usr/bin/python3 has no pip, so
       # build tools come from /opt/python's wheel, sidestepping ninja being
       # packaged as "ninja-build" on RHEL, a name meson doesn't look for.
@@ -170,8 +189,12 @@ jobs:
             "${{ matrix.container }}" sh -c '
             set -eu
             if command -v dnf >/dev/null; then dnf install -y nasm
-            else apk add --no-cache nasm build-base
+            else apk add --no-cache nasm build-base curl
             fi
+            # jxl-rs; rustup takes the host target, and so the libc, from the image.
+            curl -sSf https://sh.rustup.rs |
+              sh -s -- -y --profile minimal --default-toolchain stable
+            . "$HOME/.cargo/env"
             pybin=$(ls -d /opt/python/cp31*/bin | tail -1)
             "$pybin/pip" install --upgrade cmake ninja meson
             export PATH="$pybin:$PATH"

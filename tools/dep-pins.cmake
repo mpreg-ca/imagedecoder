@@ -1,5 +1,7 @@
-# A short hash over every pin in cmake/, used to name prebuilt tarballs so a
-# consumer finds one built from exactly these pins or falls back to source.
+# A short hash over every pin in cmake/ and the jxl-rs wrapper's sources
+# (jxlrs/: our own code, but built into the tarballs), used to name prebuilt
+# tarballs so a consumer finds one built from exactly these pins or falls back
+# to source.
 #
 # Lives in tools/, not cmake/, so it isn't itself part of what it hashes.
 #
@@ -14,7 +16,7 @@ function(imagedecoder_dep_pins out_var cmake_dir)
     foreach(_f IN LISTS _pin_files)
         file(STRINGS "${_f}" _file_lines)
         foreach(_line IN LISTS _file_lines)
-            if(_line MATCHES "GIT_TAG|GIT_REPOSITORY|NASM_VERSION|NASM_SHA256")
+            if(_line MATCHES "GIT_TAG|GIT_REPOSITORY|NASM_VERSION|NASM_SHA256|IMAGEDECODER_RUST_NIGHTLY")
                 string(REGEX REPLACE "\r" "" _line "${_line}")
                 string(APPEND _lines "${_line}\n")
             endif()
@@ -27,6 +29,17 @@ function(imagedecoder_dep_pins out_var cmake_dir)
     foreach(_line IN LISTS _root_lines)
         string(REGEX REPLACE "\r" "" _line "${_line}")
         string(APPEND _lines "${_line}\n")
+    endforeach()
+
+    # Whole files, by content: Cargo.lock pins jxl-rs and every crate under it.
+    file(GLOB_RECURSE _rs_files RELATIVE "${_root}/jxlrs" "${_root}/jxlrs/src/*.rs")
+    set(_jxlrs_files Cargo.toml Cargo.lock include/jxlrs.h ${_rs_files})
+    list(SORT _jxlrs_files)
+    foreach(_f IN LISTS _jxlrs_files)
+        file(READ "${_root}/jxlrs/${_f}" _content)
+        string(REGEX REPLACE "\r" "" _content "${_content}")
+        string(SHA256 _h "${_content}")
+        string(APPEND _lines "jxlrs/${_f} ${_h}\n")
     endforeach()
 
     string(SHA256 _full "${_lines}")

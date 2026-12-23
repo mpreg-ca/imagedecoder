@@ -16,7 +16,7 @@ option(IMAGEDECODER_WASM_THREADS "Emscripten: threaded build (needs COOP/COEP)" 
 
 # Force single-config: a multi-config generator builds sub-projects as Debug
 # (no inherited CMAKE_BUILD_TYPE, first configuration wins), and under MSVC
-# that makes lcms2 install as lcms2d.lib, which libjxl then can't find.
+# that makes lcms2 install as lcms2d.lib, which its consumers then can't find.
 # FORCE is needed because the generator already created these cache entries.
 # The CMAKE_BUILD_TYPE guard preserves a caller-supplied value.
 if(CMAKE_CONFIGURATION_TYPES)
@@ -31,7 +31,7 @@ set(CMAKE_FIND_ROOT_PATH ${THIRD_PARTY_LIB_PATH};${CMAKE_FIND_ROOT_PATH})
 set_directory_properties(PROPERTIES EP_PREFIX ${THIRD_PARTY_LIB_PATH})
 
 # Prebuilt dependency tree from tools/make-prebuilt.sh, in place of building
-# all sixteen (~25 min). Platform/libc-specific: static archives reference
+# all fourteen (~25 min). Platform/libc-specific: static archives reference
 # the libc they were built against.
 set(IMAGEDECODER_PREBUILT_DEPS "" CACHE PATH
     "Unpacked prebuilt dependency tree to use instead of building them")
@@ -156,16 +156,14 @@ set(EP_CMAKE_ARGS
 #
 # CMAKE_{C,CXX}_FLAGS replaces CMake's compiler defaults, so each branch must
 # be complete: MSVC's default CXX flags carry /EHsc, and dropping it leaves
-# the throwing dependencies (libheif, libjxl) with no unwinder (C4530).
+# the throwing dependency (libheif) with no unwinder (C4530).
 if(MSVC)
     # /Gy and /Gw are the function-/data-section equivalents for /OPT:REF.
     # No equivalent for dropping unwind tables: Windows needs them for SEH.
     # Headers are dllimport without their static macro, which only .pc files'
     # Cflags.private carry and the dependencies' find modules never read.
     set(_static "")
-    foreach(_def IN ITEMS LIBDE265_STATIC_BUILD LIBHEIF_STATIC_BUILD OPJ_STATIC
-                          HWY_STATIC_DEFINE JXL_STATIC_DEFINE
-                          JXL_THREADS_STATIC_DEFINE JXL_CMS_STATIC_DEFINE)
+    foreach(_def IN ITEMS LIBDE265_STATIC_BUILD LIBHEIF_STATIC_BUILD OPJ_STATIC)
         string(APPEND _static " /D${_def}")
     endforeach()
     list(APPEND EP_CMAKE_ARGS
@@ -346,7 +344,7 @@ endif()
 
 # Every dependency below is pinned, so the update step has nothing to do -
 # but ExternalProject runs it every build anyway, invalidating
-# patch/configure/build and rebuilding all sixteen for nothing. Download
+# patch/configure/build and rebuilding all fourteen for nothing. Download
 # still re-runs when a GIT_TAG changes, since its stamp tracks repo info.
 set_property(DIRECTORY PROPERTY EP_UPDATE_DISCONNECTED 1)
 
@@ -370,10 +368,7 @@ if(IMAGEDECODER_BUILD_DEPS)
     include("cmake/libheif.cmake")
     include("cmake/libavif.cmake")
     include("cmake/libultrahdr.cmake")
-
-    include("cmake/brotli.cmake")
-    include("cmake/highway.cmake")
-    include("cmake/libjxl.cmake")
+    include("cmake/jxlrs.cmake")
 
     # The two that assemble x86 SIMD; ordered after ep_nasm rather than
     # relying on PATH.
@@ -383,14 +378,14 @@ if(IMAGEDECODER_BUILD_DEPS)
     endif()
 
     # Read from the buildsystem rather than hand-listed, so a transitive
-    # dependency (via libjxl/libheif) can't silently drop out of the tarball.
+    # dependency (via libheif) can't silently drop out of the tarball.
     get_property(IMAGEDECODER_DEP_TARGETS
                  DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     list(FILTER IMAGEDECODER_DEP_TARGETS INCLUDE REGEX "^ep_")
     list(LENGTH IMAGEDECODER_DEP_TARGETS _n_deps)
-    if(_n_deps LESS 16)
+    if(_n_deps LESS 14)
         message(FATAL_ERROR
-            "expected at least 16 dependency targets, found ${_n_deps}: "
+            "expected at least 14 dependency targets, found ${_n_deps}: "
             "${IMAGEDECODER_DEP_TARGETS}")
     endif()
 

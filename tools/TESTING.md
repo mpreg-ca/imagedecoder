@@ -7,6 +7,8 @@ the repo root; every step must exit 0.
 
 - The superbuild: `cmake -S . -B build -G Ninja && cmake --build build`
   (gives `build/fakeroot`, with the CLI at `build/fakeroot/bin/imagedecoder-cli`).
+  Built from source, it needs Rust 1.89+ (cargo) for jxl-rs; see the README
+  for cross targets.
 - clang (with libFuzzer and the ASan/UBSan runtimes), a C compiler, `bc`,
   GNU `time` at `/usr/bin/time`.
 - Corpus encoders: ImageMagick 7 (`magick`, with PNG, TIFF, JP2, WebP and APNG
@@ -71,7 +73,7 @@ node wasm/smoke-test.mjs build-wasm/fakeroot/wasm/imagedecoder.js $C/*.*
 | `tools/sanitize.sh [image]...` | Builds the CLI with ASan and UBSan (leak checking on), then runs `run-tests.sh` and the stream and region checks with it. Without arguments it uses the corpus. |
 | `tools/fuzz.sh [libFuzzer args]` | Runs libFuzzer with ASan and UBSan over `tools/fuzz.cpp`, which takes each input through a header read, a whole decode, a 509-byte streamed decode, a region and sampled regions. Seeds are the corpus's small files. |
 | `tools/check-jni.sh` | Every Kotlin `native` method is exported by the newest `.so`, and the JNI constructor signatures match the compiled classes. |
-| `wasm/smoke-test.mjs <module.js> <image>...` | Each file decodes the same whole as streamed in 509-byte pushes. |
+| `wasm/smoke-test.mjs <module.js> <image>...` | Each file decodes the same whole as streamed in 509-byte pushes; repeated failed calls leave the module working. |
 
 The `region` and `stream` checks compare imagedecoder against its own whole
 decode. Only the encoders' inputs tie the results to independent decoders.

@@ -22,16 +22,32 @@ namespace {
 constexpr uint64_t MAX_INPUT_BYTES = (uint64_t)1 << 30;
 constexpr uint64_t MAX_OUTPUT_BYTES = (uint64_t)INT32_MAX;
 
-[[noreturn]] void js_throw(const std::string &message) {
-  val::global("Error").new_(message).throw_();
-  __builtin_unreachable();
+// Caught at the binding's edge for post.js to throw as a JS Error once wasm
+// has returned: a JS throw from inside wasm skips C++ unwinding, so the
+// frames' stack is never popped and 4 MB runs out in ~130k throws.
+[[noreturn]] void fail(const char *message) {
+  throw std::runtime_error(message);
+}
+
+thread_local std::string t_error;
+thread_local bool t_failed = false;
+
+// The last call's error, or null; post.js takes it after each call.
+val takeError() {
+  if (!t_failed) {
+    return val::null();
+  }
+  t_failed = false;
+  val out(t_error);
+  std::string().swap(t_error);
+  return out;
 }
 
 // The bytes of a Uint8Array, any other typed array or DataView, an
 // ArrayBuffer, or a plain array of numbers, as a Uint8Array.
 val as_bytes(const val &data) {
   if (data.isNull() || data.isUndefined()) {
-    js_throw("No data given");
+    fail("No data given");
   }
   const val u8 = val::global("Uint8Array");
   if (data.instanceof(u8)) {
@@ -49,7 +65,7 @@ val as_bytes(const val &data) {
   if (val::global("Array").call<bool>("isArray", data)) {
     return u8.call<val>("from", data);
   }
-  js_throw("Expected a Uint8Array, ArrayBuffer or array of bytes");
+  fail("Expected a Uint8Array, ArrayBuffer or array of bytes");
 }
 
 val js_bytes(const uint8_t *data, size_t size) {
@@ -88,28 +104,28 @@ public:
   // decodeNext() asks for more. A format that can't stream waits for the end.
   static std::unique_ptr<ImageDecoder> open(const val &data, bool complete) {
     auto self = std::unique_ptr<ImageDecoder>(new ImageDecoder());
-    self->guard([&] {
+    const bool ok = self->guard([&] {
       self->push_js(data);
       if (complete) {
         self->mark_complete();
         if (!self->m_decoder) {
-          js_throw("Not a supported image: too short");
+          fail("Not a supported image: too short");
         }
         if (!self->header()) {
-          js_throw("Truncated image");
+          fail("Truncated image");
         }
       } else {
         self->header();
       }
     });
-    return self;
+    return ok ? std::move(self) : nullptr;
   }
 
   void pushData(const val &data) {
     guard([&] {
       check_open();
       if (m_complete) {
-        js_throw("markComplete() has already been called");
+        fail("markComplete() has already been called");
       }
       push_js(data);
     });
@@ -129,7 +145,7 @@ public:
     guard([&] {
       check_open();
       if (!m_more) {
-        js_throw("No more frames");
+        fail("No more frames");
       }
       out = decode_step();
     });
@@ -142,7 +158,7 @@ public:
     guard([&] {
       check_open();
       if (!m_complete || !header()) {
-        js_throw("The image is not complete yet");
+        fail("The image is not complete yet");
       }
       const imagedecoder::GainmapData *map = m_decoder->gainmap();
       if (!map || map->empty()) {
@@ -220,7 +236,7 @@ public:
     guard([&] {
       check_open();
       if (!m_decoder || !m_complete) {
-        js_throw("Rewinding needs the whole file: call markComplete() first");
+        fail("Rewinding needs the whole file: call markComplete() first");
       }
       try {
         m_decoder->rewind();
@@ -273,20 +289,25 @@ public:
 private:
   ImageDecoder() = default;
 
-  // C++ exceptions become JS Errors with their message.
-  template <typename F> void guard(F &&f) {
+  // Exceptions become takeError()'s message: false if one was caught.
+  template <typename F> bool guard(F &&f) {
     try {
       f();
+      return true;
     } catch (const std::bad_alloc &) {
-      js_throw("Out of memory");
+      t_error = "Out of memory";
     } catch (const std::exception &e) {
-      js_throw(e.what());
+      t_error = e.what();
+    } catch (...) {
+      t_error = "Unknown error";
     }
+    t_failed = true;
+    return false;
   }
 
   void check_open() const {
     if (m_closed) {
-      js_throw("ImageDecoder has been closed");
+      fail("ImageDecoder has been closed");
     }
   }
 
@@ -296,7 +317,7 @@ private:
     const val bytes = as_bytes(data);
     const double length = bytes["length"].as<double>();
     if (!(length >= 0) || (double)m_total + length > (double)MAX_INPUT_BYTES) {
-      js_throw("Image is too large to buffer");
+      fail("Image is too large to buffer");
     }
     constexpr size_t SLICE = (size_t)16 << 20;
     std::vector<uint8_t> chunk;
@@ -321,7 +342,7 @@ private:
     }
     m_decoder = imagedecoder::create_decoder(m_sniff.data(), m_sniff.size());
     if (!m_decoder) {
-      js_throw("Not a supported image format");
+      fail("Not a supported image format");
     }
     m_decoder->push_data(m_sniff.data(), m_sniff.size());
     std::vector<uint8_t>().swap(m_sniff);
@@ -356,10 +377,10 @@ private:
   val decode_step() {
     if (!header()) {
       if (m_complete) {
-        js_throw(m_decoder ? "Truncated image"
+        fail(m_decoder ? "Truncated image"
                            : "Not a supported image: too short");
       }
-      js_throw("Need more data: push more before decoding again");
+      fail("Need more data: push more before decoding again");
     }
     const DecodeOptions options = js_options(*m_decoder);
 
@@ -389,7 +410,7 @@ private:
 
     ImageInfo shown = at.info;
     if (changed && shown.components != 4) {
-      js_throw("Image has no RGBA layout");
+      fail("Image has no RGBA layout");
     }
     const uint32_t orientation =
         options.apply_orientation ? shown.orientation : 1;
@@ -397,7 +418,7 @@ private:
 
     const std::vector<uint8_t> &now = m_decoder->buffer();
     if (now.size() > MAX_OUTPUT_BYTES) {
-      js_throw("Decoded image is too large");
+      fail("Decoded image is too large");
     }
 
     val pixels = val::null();
@@ -423,9 +444,9 @@ private:
     if (pixels.isNull()) {
       if (progress.complete) {
         m_more = false;
-        js_throw("No more frames");
+        fail("No more frames");
       }
-      js_throw("Need more data: push more before decoding again");
+      fail("Need more data: push more before decoding again");
     }
     if (progress.complete) {
       m_more = false;
@@ -496,4 +517,5 @@ EMSCRIPTEN_BINDINGS(imagedecoder) {
       .property("hdrHeadroom", &ImageDecoder::hdrHeadroom);
   emscripten::function("supportedFormats", &supportedFormats);
   emscripten::function("memoryInUse", &memoryInUse);
+  emscripten::function("takeError", &takeError);
 }

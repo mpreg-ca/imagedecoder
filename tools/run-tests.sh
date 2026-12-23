@@ -59,6 +59,12 @@ png += chunk(b'eXIf', tiff) + chunk(b'IDAT', zlib.compress(rows(60, 20, (80, 0, 
 open(w + '/rot.png', 'wb').write(png + chunk(b'IEND', b''))
 PY
 
+# cjxl takes the PNG's Exif into a (Brotli-compressed) box, and its
+# orientation into the codestream, so the decoder turns the pixels itself.
+if command -v cjxl >/dev/null 2>&1; then
+  cjxl --quiet "$WORK/rot.png" "$WORK/rot.jxl" >/dev/null 2>&1 || rm -f "$WORK/rot.jxl"
+fi
+
 echo "decode, in every output mode"
 for f in "$WORK"/*; do
   for mode in "" "--rgba8" "--f16"; do
@@ -85,6 +91,14 @@ plain=$("$CLI" decode --rgba8 "$WORK/rot.png" 2>/dev/null | grep -o '60x20' || t
 turned=$("$CLI" decode --rgba8 --orient "$WORK/rot.png" 2>/dev/null | grep -o '20x60' || true)
 [ "$plain" = 60x20 ] && check "rot.png is 60x20 unturned" 0 || check "rot.png is 60x20 unturned" 1
 [ "$turned" = 20x60 ] && check "rot.png is 20x60 turned" 0 || check "rot.png is 20x60 turned" 1
+
+if [ -f "$WORK/rot.jxl" ]; then
+  echo "JPEG XL Exif"
+  out=$("$CLI" info "$WORK/rot.jxl" 2>/dev/null || true)
+  case $out in *"size        20x60"*) check "rot.jxl is 20x60" 0 ;; *) check "rot.jxl is 20x60" 1 ;; esac
+  tag=$("$CLI" tags "$WORK/rot.jxl" 2>/dev/null | grep -c 'Orientation *6' || true)
+  [ "$tag" = 1 ] && check "rot.jxl Exif read" 0 || check "rot.jxl Exif read" 1
+fi
 
 echo
 if [ "$fail" = 0 ]; then echo "all checks passed"; else echo "$fail check(s) failed"; fi

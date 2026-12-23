@@ -1,5 +1,6 @@
 // Decodes each file whole and streamed in small pushes through the wasm
-// module, and fails if either throws or they disagree.
+// module, and fails if either throws or they disagree; then fails calls
+// past where errors thrown from wasm used to overflow its stack.
 //
 //   node wasm/smoke-test.mjs <imagedecoder.js, or the dir holding it> <image>...
 
@@ -62,6 +63,25 @@ for (const path of files) {
     console.log(`ok   ${name}: ${format} ${first.width}x${first.height}, ${frames} frame(s)`);
   } catch (e) {
     console.log(`FAIL ${name}: ${e.message}`);
+    failed++;
+  }
+}
+// Past where an error thrown from inside wasm used to leak the 4 MB stack.
+{
+  const d = M.ImageDecoder.open(new Uint8Array(1), false);
+  let thrown = 0;
+  for (let i = 0; i < 150000; i++) {
+    try {
+      d.decodeNext();
+    } catch (e) {
+      if (/Need more data/.test(e.message)) thrown++;
+    }
+  }
+  d.delete();
+  if (thrown === 150000) {
+    console.log('ok   150000 failed decodeNext() calls');
+  } else {
+    console.log(`FAIL failed decodeNext() calls: ${thrown} of 150000 threw "Need more data"`);
     failed++;
   }
 }
