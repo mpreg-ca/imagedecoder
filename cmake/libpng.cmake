@@ -8,7 +8,7 @@ endif()
 
 ExternalProject_Add(ep_libpng
     GIT_REPOSITORY https://github.com/pnggroup/libpng
-    GIT_TAG d1d0abeffede1cc898ddc3d0e600839cf026d749
+    GIT_TAG cd08bc1a156bbea2a981977936c7405d985a06f6
     DEPENDS ep_zlib
     CMAKE_ARGS
         ${EP_CMAKE_ARGS}

@@ -8,7 +8,7 @@ endif()
 
 ExternalProject_Add(ep_dav1d
     GIT_REPOSITORY https://code.videolan.org/videolan/dav1d
-    GIT_TAG 1.5.4
+    GIT_TAG 1.5.5
     CONFIGURE_COMMAND ${Meson_EXECUTABLE} setup ${EP_MESON_ARGS}
         -Denable_tools=false -Denable_tests=false
         ${DAV1D_SIMD_ARGS}

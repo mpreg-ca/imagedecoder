@@ -8,7 +8,7 @@ endif()
 
 ExternalProject_Add(ep_libjpegturbo
     GIT_REPOSITORY https://github.com/libjpeg-turbo/libjpeg-turbo
-    GIT_TAG 3.2.0
+    GIT_TAG 3.2.2
     CMAKE_ARGS
         ${EP_CMAKE_ARGS}
         -DWITH_JPEG8=1

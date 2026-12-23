@@ -1,12 +1,12 @@
 include(ExternalProject)
 
-set(NASM_VERSION 2.16.03)
+set(NASM_VERSION 3.02)
 if(WIN32)
     set(NASM_PLATFORM win64)
-    set(NASM_SHA256 3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6)
+    set(NASM_SHA256 161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7)
 else()
     set(NASM_PLATFORM macosx)
-    set(NASM_SHA256 0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75)
+    set(NASM_SHA256 4c1bbb09853f5f5ffc9b7832cbc9366c4761bc79ce7ffb148b0e427e5f3fa114)
 endif()
 message(STATUS "imagedecoder: nasm ${NASM_VERSION} (pinned, ${NASM_PLATFORM})")
 

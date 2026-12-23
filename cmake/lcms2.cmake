@@ -5,7 +5,7 @@ set(LCMS2_STATIC_LIBRARY
 
 ExternalProject_Add(ep_lcms2
     GIT_REPOSITORY https://github.com/mm2/Little-CMS
-    GIT_TAG lcms2.19.1
+    GIT_TAG lcms2.20
     BUILD_BYPRODUCTS ${LCMS2_STATIC_LIBRARY}
     CMAKE_ARGS
         ${EP_CMAKE_ARGS}

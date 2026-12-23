@@ -10,7 +10,7 @@ set(ENV{PKG_CONFIG_PATH} "${THIRD_PARTY_LIB_PATH}/lib/pkgconfig")
 
 ExternalProject_Add(ep_libheif
     GIT_REPOSITORY https://github.com/strukturag/libheif
-    GIT_TAG v1.23.4
+    GIT_TAG v1.23.7
     DEPENDS ep_zlib ep_libde265
     CMAKE_ARGS
         ${EP_CMAKE_ARGS}

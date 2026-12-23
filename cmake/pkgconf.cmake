@@ -1,14 +1,14 @@
 include(ExternalProject)
 
-set(PKGCONF_VERSION 3.0.7)
+set(PKGCONF_VERSION 3.0.11)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|arm64|aarch64")
     set(PKGCONF_ARCH arm64)
     set(PKGCONF_SHA256
-        bc690b61cf20d0f8fa81b263482c1c50afe852298301bb7f99bbead80c19f7dc)
+        dfcad622e15fe712ddc39110117a5dc7ba8e3a681c326e2ae04a484766054c45)
 else()
     set(PKGCONF_ARCH x64)
     set(PKGCONF_SHA256
-        7a316dba4a4498ea952b746c82deed41c597657095a0f776b75654191b45ae44)
+        ea99c87ab4a3dd8799d47ef196f66ca57d274ec4f49b25d2f48b7c9d9df0eb96)
 endif()
 message(STATUS "imagedecoder: pkgconf ${PKGCONF_VERSION} (pinned, ${PKGCONF_ARCH})")
 

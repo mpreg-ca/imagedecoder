@@ -103,22 +103,22 @@ jobs:
           # keep it in step with build.yml's EMSDK_VERSION.
           - runner: ubuntu-26.04
             pkg: emsdk
-            emsdk: 6.0.10
+            emsdk: 7.0.5
             os: emscripten
             arch: wasm32
-            libc: em6.0.10
+            libc: em7.0.5
             wasm_threads: 'ON'
           # The same without pthreads, for imagedecoder-nothreads: objects
           # built with atomics won't link into a module without shared memory.
           - runner: ubuntu-26.04
             pkg: emsdk
-            emsdk: 6.0.10
+            emsdk: 7.0.5
             os: emscripten
             arch: wasm32
-            libc: em6.0.10-nothreads
+            libc: em7.0.5-nothreads
             wasm_threads: 'OFF'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # No nasm here: macOS ships a 2001-era 0.98 that precedes Homebrew's on
       # the Intel runner, so the superbuild pins its own instead.
@@ -139,7 +139,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build meson
 
-      - uses: mymindstorm/setup-emsdk@v14
+      - uses: mymindstorm/setup-emsdk@v16
         if: matrix.pkg == 'emsdk'
         with:
           version: ${{ matrix.emsdk }}
@@ -262,7 +262,7 @@ jobs:
     needs: build
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - id: pins
         run: echo "hash=$(sh tools/dep-pins.sh)" >> "$GITHUB_OUTPUT"
