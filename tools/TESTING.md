@@ -1,7 +1,8 @@
 # Testing
 
-Nothing here runs in CI. To verify a change, run the whole suite below from
-the repo root; every step must exit 0.
+CI runs `run-tests.sh` and the `stream` and `region` checks on Linux, and the
+WebAssembly smoke test. The sanitizer and fuzzing runs are by hand. To verify a
+change, run the whole suite below from the repo root; every step must exit 0.
 
 ## Dependencies
 

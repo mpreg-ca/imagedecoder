@@ -15,6 +15,7 @@ concurrency:
 jobs:
   # Portable core, built for the host: catches compile errors the Android
   # cross build wouldn't, and proves the prebuilt dependency path configures.
+  # Then the decoder checks, through the CLI.
   host:
     runs-on: ubuntu-26.04
     steps:
@@ -47,7 +48,7 @@ jobs:
             !build/fakeroot/src/ep_imagedecoder*
           key: deps-v2-linux-x86_64-${{ steps.pins.outputs.hash }}
 
-      # Library only - cli/ is an example, not a deliverable.
+      # The library, and the CLI the checks below drive.
       # FETCH_PREBUILT_DEPS downloads the release built for this pin set
       # instead of compiling it (~25 min); falls back to source if none exists yet.
       - name: Build
@@ -55,7 +56,46 @@ jobs:
           cmake -S . -B build \
             -DIMAGEDECODER_FETCH_PREBUILT_DEPS=ON \
             -DIMAGEDECODER_PREBUILT_REPO="$GITHUB_REPOSITORY"
-          cmake --build build --target ep_imagedecoder -j"$(nproc)"
+          cmake --build build --target ep_imagedecoder_cli -j"$(nproc)"
+
+      # After the build, so no dependency finds these packages' libraries.
+      # ffmpeg writes ImageMagick's APNGs; libmagickcore-*-extra its JPEG 2000.
+      - name: Install image encoders
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            imagemagick libmagickcore-7.q16-10-extra ffmpeg \
+            libjpeg-turbo-progs libimage-exiftool-perl webp libavif-bin \
+            libjxl-tools libheif-examples libheif-plugin-x265
+
+      - name: Generate the corpus
+        run: sh tools/make-corpus.sh build/corpus
+
+      # At once, each with its own log, printed when all are done.
+      - name: Decoder checks
+        run: |
+          cli=build/fakeroot/bin/imagedecoder-cli
+          mkdir -p build/checks
+          check() {
+            name=$1; shift
+            if "$@" >"build/checks/$name.log" 2>&1; then result=ok; else result=FAIL; fi
+            echo "$result" >"build/checks/$name.result"
+          }
+          check run-tests sh tools/run-tests.sh $cli &
+          check stream $cli stream build/corpus/*.* &
+          check region $cli region --rgba8 build/corpus/*.* &
+          for s in 2 3 8; do
+            check "region-sample-$s" $cli region --rgba8 --sample $s build/corpus/*.* &
+          done
+          wait
+          failed=0
+          for name in run-tests stream region region-sample-2 region-sample-3 region-sample-8; do
+            result=$(cat "build/checks/$name.result" || echo FAIL)
+            echo "::group::$name: $result"
+            cat "build/checks/$name.log"
+            echo "::endgroup::"
+            if [ "$result" != ok ]; then echo "::error::$name failed"; failed=1; fi
+          done
+          exit $failed
 
   # The JavaScript module (imagedecoder.js + .wasm), threaded, then a Node
   # smoke test: every format decodes, and streamed matches whole.
