@@ -6,7 +6,7 @@ if(NOT DEFINED CMAKE_BUILD_TYPE)
 endif()
 
 # Part of the pin hash: bump when dependency build settings change.
-set(IMAGEDECODER_DEPS_REVISION 7)
+set(IMAGEDECODER_DEPS_REVISION 8)
 
 project(imagedecoder)
 

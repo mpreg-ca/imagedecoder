@@ -49,12 +49,15 @@ elseif(EMSCRIPTEN)
     set(JXLRS_TARGET wasm32-unknown-emscripten)
     # Matching the C/C++ objects (EP_CMAKE_ARGS): WASM SIMD, and with threads,
     # shared memory.
+    # Standard EH too: rustc defaults to legacy, and V8 (Node 26, Chrome)
+    # rejects a module mixing the two.
+    set(_wasm_eh "-C llvm-args=-wasm-use-legacy-eh=false")
     if(IMAGEDECODER_WASM_THREADS)
         set(JXLRS_TOOLCHAIN "+${IMAGEDECODER_RUST_NIGHTLY}")
-        set(JXLRS_RUSTFLAGS "-C target-feature=+atomics,+bulk-memory,+simd128")
+        set(JXLRS_RUSTFLAGS "-C target-feature=+atomics,+bulk-memory,+simd128 ${_wasm_eh}")
         set(JXLRS_BUILD_STD -Z build-std=std,panic_unwind)
     else()
-        set(JXLRS_RUSTFLAGS "-C target-feature=+simd128")
+        set(JXLRS_RUSTFLAGS "-C target-feature=+simd128 ${_wasm_eh}")
     endif()
 elseif(APPLE)
     # One architecture at a time, as for the C dependencies.

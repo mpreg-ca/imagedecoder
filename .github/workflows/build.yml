@@ -107,8 +107,14 @@ jobs:
             -DIMAGEDECODER_PREBUILT_REPO="$GITHUB_REPOSITORY"
           cmake --build build-wasm -j"$(nproc)"
 
+      # Not emsdk's bundled Node, whose older V8 accepts modules Chrome rejects.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+
       - name: Smoke test
         run: |
+          node --version
           mkdir -p corpus
           # ImageMagick 7 is magick; an older package only has convert.
           magick() { if type -P magick >/dev/null; then command magick "$@"; else convert "$@"; fi; }
